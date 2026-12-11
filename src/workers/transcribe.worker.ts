@@ -19,13 +19,14 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
 
     const recognizer = await pipeline(
       "automatic-speech-recognition",
-      "Xenova/whisper-tiny",
+      "Xenova/whisper-small",
       {
         dtype: "q8",
         progress_callback: (progress: { progress?: number; status?: string }) => {
+          const rawProgress = progress.progress ?? 0;
           (self as unknown as { postMessage: (message: unknown) => void }).postMessage({
             type: "progress",
-            progress: progress.progress ?? 0,
+            progress: rawProgress <= 1 ? rawProgress * 100 : rawProgress,
           });
         },
       }
@@ -44,11 +45,20 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
       language: "fa",
       task: "transcribe",
       sampling_rate: event.data.samplingRate,
+      temperature: 0,
+      condition_on_previous_text: false,
+      no_speech_threshold: 0.6,
     });
 
     const chunks = Array.isArray(result.chunks)
       ? result.chunks
           .filter((chunk: { text?: string; timestamp?: [number | null, number | null] }) => chunk.text?.trim())
+          .filter((chunk: { text?: string }) => {
+            const text = chunk.text?.trim() ?? "";
+            if (!text) return false;
+            const repeated = /(.{2,})\1{2,}/.test(text);
+            return !repeated;
+          })
           .map((chunk: { text?: string; timestamp?: [number | null, number | null] }) => ({
             id: crypto.randomUUID(),
             start: chunk.timestamp?.[0] ?? 0,

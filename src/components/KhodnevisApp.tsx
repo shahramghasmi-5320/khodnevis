@@ -557,7 +557,7 @@ export default function KhodnevisApp() {
                 <h3 className="mb-3 flex items-center gap-2 text-sm font-bold"><Mic2 className="h-4 w-4 text-violet-400" /> زیرنویس خودکار</h3>
                 <div className="rounded-xl border border-violet-500/20 bg-violet-500/[0.06] p-3">
                   <p className="text-xs leading-6 text-zinc-400">مدل Whisper داخل مرورگر اجرا می‌شود و فایل ویدئو آپلود نمی‌شود.</p>
-                  <button onClick={startAutoTranscribe} disabled={Boolean(aiStatus.includes("در حال"))} className="mt-3 w-full rounded-lg bg-violet-600 py-2.5 text-xs font-bold">شروع تبدیل گفتار به متن</button>
+                  <button onClick={startAutoTranscribe} disabled={Boolean(aiStatus.includes("در حال"))} className="mt-3 w-full rounded-lg bg-violet-600 py-2.5 text-xs font-bold">شروع تبدیل گفتار به متن (Whisper Small فارسی)</button>
                   {(aiProgress > 0 || aiStatus) && (
                     <div className="mt-3">
                       <div className="mb-2 flex justify-between text-[10px] text-zinc-400"><span>{aiStatus}</span><span>{aiProgress}%</span></div>
