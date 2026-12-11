@@ -2,7 +2,7 @@
 
 import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Archive, ChevronDown, Clock3, Download, FileText, FolderOpen, Home,
+  Archive, Clock3, Download, FileText, FolderOpen, Home,
   Languages, LayoutTemplate, Menu, Mic2, Plus, Search, Settings,
   Sparkles, Trash2, Upload, Volume2, WandSparkles, X
 } from "lucide-react";
@@ -299,18 +299,21 @@ export default function KhodnevisApp() {
         const worker = new Worker(new URL("../workers/transcribe.worker.ts", import.meta.url), { type: "module" });
         workerRef.current = worker;
         worker.onmessage = (event) => {
-          const message = event.data as { type: string; progress?: number; status?: string; chunks?: Subtitle[] };
+          const message = event.data as { type: string; progress?: number; status?: string; error?: string; chunks?: Subtitle[] };
           if (message.type === "progress") {
             setAiProgress((previous) => Math.max(previous, Math.round(message.progress ?? 0)));
           }
           if (message.type === "status") {
             setAiStatus(message.status ?? "");
-            if (message.status?.startsWith("اجرای مدل ناموفق بود")) setAiRunning(false);
+          }
+          if (message.type === "error") {
+            setAiStatus(message.error ?? "تبدیل آنلاین ناموفق بود");
+            setAiRunning(false);
           }
           if (message.type === "result" && message.chunks) {
             setSubtitles(message.chunks);
             setSelectedId(message.chunks[0]?.id ?? "");
-            setAiStatus("تبدیل گفتار به متن کامل شد");
+            setAiStatus(message.chunks.length ? "تبدیل گفتار به متن کامل شد" : "گفتاری در صدای ویدئو تشخیص داده نشد");
             setAiProgress(100);
             setAiRunning(false);
           }
@@ -572,8 +575,8 @@ export default function KhodnevisApp() {
               <div className="h-full overflow-y-auto p-3">
                 <h3 className="mb-3 flex items-center gap-2 text-sm font-bold"><Mic2 className="h-4 w-4 text-violet-400" /> زیرنویس خودکار</h3>
                 <div className="rounded-xl border border-violet-500/20 bg-violet-500/[0.06] p-3">
-                  <p className="text-xs leading-6 text-zinc-400">مدل Whisper داخل مرورگر اجرا می‌شود و فایل ویدئو آپلود نمی‌شود.</p>
-                  <button onClick={startAutoTranscribe} disabled={aiRunning} className="mt-3 w-full rounded-lg bg-violet-600 py-2.5 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50">شروع تبدیل گفتار به متن (Whisper Base فارسی)</button>
+                  <p className="text-xs leading-6 text-zinc-400">برای دقت بیشتر، صدای استخراج‌شده در قطعه‌های کوتاه برای Whisper آنلاین Groq فرستاده می‌شود. پلن رایگان محدودیت مصرف دارد؛ ویدئو ذخیره نمی‌شود.</p>
+                  <button onClick={startAutoTranscribe} disabled={aiRunning} className="mt-3 w-full rounded-lg bg-violet-600 py-2.5 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50">شروع تبدیل آنلاین گفتار به متن (Groq)</button>
                   {(aiProgress > 0 || aiStatus) && (
                     <div className="mt-3">
                       <div className="mb-2 flex justify-between text-[10px] text-zinc-400"><span>{aiStatus}</span><span>{aiProgress}%</span></div>

@@ -1,92 +1,119 @@
-import { env, pipeline } from "@huggingface/transformers";
-
-type WorkerMessage = { type: "transcribe"; samples: ArrayBuffer; samplingRate: number };
-type ModelProgress = {
-  status?: string;
-  progress?: number;
+type WorkerMessage = {
+  type: "transcribe";
+  samples: ArrayBuffer;
+  samplingRate: number;
 };
+
+type TranscriptionSegment = {
+  start: number;
+  end: number;
+  text: string;
+};
+
+type TranscriptionResponse = {
+  segments?: TranscriptionSegment[];
+  text?: string;
+  error?: string;
+};
+
+function makeWav(samples: Float32Array, sampleRate: number) {
+  const bytesPerSample = 2;
+  const dataSize = samples.length * bytesPerSample;
+  const buffer = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(buffer);
+  const writeString = (offset: number, value: string) => {
+    for (let i = 0; i < value.length; i++) view.setUint8(offset + i, value.charCodeAt(i));
+  };
+
+  writeString(0, "RIFF");
+  view.setUint32(4, 36 + dataSize, true);
+  writeString(8, "WAVE");
+  writeString(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * bytesPerSample, true);
+  view.setUint16(32, bytesPerSample, true);
+  view.setUint16(34, 16, true);
+  writeString(36, "data");
+  view.setUint32(40, dataSize, true);
+
+  for (let i = 0; i < samples.length; i++) {
+    const sample = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(44 + i * bytesPerSample, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+  }
+  return new Blob([buffer], { type: "audio/wav" });
+}
 
 self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
   if (event.data.type !== "transcribe") return;
 
   try {
-    env.allowLocalModels = false;
-    env.useBrowserCache = true;
-    if (env.backends?.onnx?.wasm) {
-      env.backends.onnx.wasm.numThreads = 1;
+    const samples = new Float32Array(event.data.samples);
+    const sampleRate = event.data.samplingRate;
+    const chunkSeconds = 30;
+    const chunkSamples = sampleRate * chunkSeconds;
+    const totalChunks = Math.ceil(samples.length / chunkSamples);
+    const subtitles: Array<{ id: string; start: number; end: number; text: string }> = [];
+
+    for (let index = 0; index < totalChunks; index++) {
+      const startSample = index * chunkSamples;
+      const endSample = Math.min(startSample + chunkSamples, samples.length);
+      const offsetSeconds = startSample / sampleRate;
+      const audioFile = makeWav(samples.subarray(startSample, endSample), sampleRate);
+      const formData = new FormData();
+      formData.append("file", audioFile, `audio-part-${index + 1}.wav`);
+
+      (self as unknown as { postMessage: (message: unknown) => void }).postMessage({
+        type: "status",
+        status: `ارسال بخش ${index + 1} از ${totalChunks} برای تبدیل آنلاین...`,
+      });
+
+      const response = await fetch(new URL("/api/transcribe", self.location.origin), {
+        method: "POST",
+        body: formData,
+      });
+      const result = await response.json() as TranscriptionResponse;
+      if (!response.ok) {
+        throw new Error(result.error || `خطا از سرویس تبدیل (${response.status})`);
+      }
+
+      if (result.segments?.length) {
+        for (const segment of result.segments) {
+          const text = segment.text?.trim();
+          if (!text) continue;
+          subtitles.push({
+            id: crypto.randomUUID(),
+            start: offsetSeconds + Math.max(0, segment.start),
+            end: offsetSeconds + Math.max(segment.start, segment.end),
+            text,
+          });
+        }
+      } else if (result.text?.trim()) {
+        subtitles.push({
+          id: crypto.randomUUID(),
+          start: offsetSeconds,
+          end: endSample / sampleRate,
+          text: result.text.trim(),
+        });
+      }
+
+      (self as unknown as { postMessage: (message: unknown) => void }).postMessage({
+        type: "progress",
+        progress: Math.round(((index + 1) / totalChunks) * 100),
+      });
     }
 
     (self as unknown as { postMessage: (message: unknown) => void }).postMessage({
-      type: "status",
-      status: "در حال دانلود مدل Whisper...",
-    });
-
-    let highestProgress = 0;
-    const recognizer = await pipeline(
-      "automatic-speech-recognition",
-      "Xenova/whisper-base",
-      {
-        dtype: "q8",
-        progress_callback: (progress: ModelProgress) => {
-          if (progress.status !== "progress_total" && progress.status !== "progress") return;
-          highestProgress = Math.max(highestProgress, progress.progress ?? 0);
-          (self as unknown as { postMessage: (message: unknown) => void }).postMessage({
-            type: "progress",
-            progress: Math.min(99, highestProgress),
-          });
-        },
-      }
-    );
-
-    (self as unknown as { postMessage: (message: unknown) => void }).postMessage({
-      type: "status",
-      status: "مدل آماده شد؛ در حال پردازش صداست. این مرحله بسته به دستگاه ممکن است زمان ببرد.",
-    });
-
-    const samples = new Float32Array(event.data.samples);
-    const result = await (recognizer as unknown as (input: unknown, options: Record<string, unknown>) => Promise<{ text?: string; chunks?: Array<{ text?: string; timestamp?: [number | null, number | null] }> }>)(samples, {
-      chunk_length_s: 30,
-      stride_length_s: 5,
-      return_timestamps: true,
-      language: "fa",
-      task: "transcribe",
-      sampling_rate: event.data.samplingRate,
-      temperature: 0,
-      condition_on_previous_text: false,
-      no_speech_threshold: 0.6,
-    });
-
-    const chunks = Array.isArray(result.chunks)
-      ? result.chunks
-          .filter((chunk: { text?: string; timestamp?: [number | null, number | null] }) => chunk.text?.trim())
-          .filter((chunk: { text?: string }) => {
-            const text = chunk.text?.trim() ?? "";
-            if (!text) return false;
-            const repeated = /(.{2,})\1{2,}/.test(text);
-            return !repeated;
-          })
-          .map((chunk: { text?: string; timestamp?: [number | null, number | null] }) => ({
-            id: crypto.randomUUID(),
-            start: chunk.timestamp?.[0] ?? 0,
-            end: chunk.timestamp?.[1] ?? (chunk.timestamp?.[0] ?? 0) + 2,
-            text: chunk.text!.trim(),
-          }))
-      : [{
-          id: crypto.randomUUID(),
-          start: 0,
-          end: 0,
-          text: typeof result.text === "string" ? result.text.trim() : "",
-        }];
-
-    (self as unknown as { postMessage: (message: unknown) => void }).postMessage({
       type: "result",
-      chunks,
+      chunks: subtitles.sort((a, b) => a.start - b.start),
     });
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     (self as unknown as { postMessage: (message: unknown) => void }).postMessage({
-      type: "status",
-      status: `اجرای مدل ناموفق بود: ${detail.slice(0, 180)}`,
+      type: "error",
+      error: detail.slice(0, 200),
     });
   }
 };
