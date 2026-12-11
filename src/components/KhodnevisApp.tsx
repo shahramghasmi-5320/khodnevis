@@ -261,19 +261,58 @@ export default function KhodnevisApp() {
     }
     setAiStatus("آماده‌سازی مدل...");
     setAiProgress(0);
-    const worker = new Worker(new URL("../workers/transcribe.worker.ts", import.meta.url), { type: "module" });
-    workerRef.current = worker;
-    worker.onmessage = (event) => {
-      const message = event.data as { type: string; progress?: number; status?: string; chunks?: Subtitle[] };
-      if (message.type === "progress") setAiProgress(Math.round(message.progress ?? 0));
-      if (message.type === "status") setAiStatus(message.status ?? "");
-      if (message.type === "result" && message.chunks) {
-        setSubtitles(message.chunks);
-        setSelectedId(message.chunks[0]?.id ?? "");
-        setAiStatus("تبدیل گفتار به متن کامل شد");
+    void (async () => {
+      try {
+        setAiStatus("در حال استخراج و آماده‌سازی صدا...");
+        const context = new AudioContext();
+        const bytes = await videoFile.arrayBuffer();
+        const audio = await context.decodeAudioData(bytes);
+
+        const sourceRate = audio.sampleRate;
+        const targetRate = 16000;
+        const channelCount = audio.numberOfChannels;
+        const mixed = new Float32Array(audio.length);
+        for (let channel = 0; channel < channelCount; channel++) {
+          const data = audio.getChannelData(channel);
+          for (let i = 0; i < data.length; i++) mixed[i] += data[i] / channelCount;
+        }
+
+        const targetLength = Math.max(1, Math.round(mixed.length * targetRate / sourceRate));
+        const samples = new Float32Array(targetLength);
+        for (let i = 0; i < targetLength; i++) {
+          const sourceIndex = i * sourceRate / targetRate;
+          const low = Math.floor(sourceIndex);
+          const high = Math.min(low + 1, mixed.length - 1);
+          const fraction = sourceIndex - low;
+          samples[i] = mixed[low] * (1 - fraction) + mixed[high] * fraction;
+        }
+        await context.close();
+
+        if (!samples.length) {
+          setAiStatus("صدای قابل پردازش در ویدئو پیدا نشد");
+          return;
+        }
+
+        const worker = new Worker(new URL("../workers/transcribe.worker.ts", import.meta.url), { type: "module" });
+        workerRef.current = worker;
+        worker.onmessage = (event) => {
+          const message = event.data as { type: string; progress?: number; status?: string; chunks?: Subtitle[] };
+          if (message.type === "progress") setAiProgress(Math.round(message.progress ?? 0));
+          if (message.type === "status") setAiStatus(message.status ?? "");
+          if (message.type === "result" && message.chunks) {
+            setSubtitles(message.chunks);
+            setSelectedId(message.chunks[0]?.id ?? "");
+            setAiStatus("تبدیل گفتار به متن کامل شد");
+          }
+        };
+        worker.postMessage(
+          { type: "transcribe", samples: samples.buffer, samplingRate: targetRate },
+          [samples.buffer]
+        );
+      } catch {
+        setAiStatus("استخراج صدا ناموفق بود؛ مرورگر یا کدک ویدئو را پشتیبانی نمی‌کند");
       }
-    };
-    worker.postMessage({ type: "transcribe", file: videoFile });
+    })();
   }
 
   function cancelAi() {

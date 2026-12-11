@@ -1,6 +1,6 @@
 import { pipeline } from "@huggingface/transformers";
 
-type WorkerMessage = { type: "transcribe"; file: File };
+type WorkerMessage = { type: "transcribe"; samples: ArrayBuffer; samplingRate: number };
 
 self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
   if (event.data.type !== "transcribe") return;
@@ -30,12 +30,14 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
       status: "در حال تبدیل گفتار...",
     });
 
-    const result = await (recognizer as unknown as (input: unknown, options: Record<string, unknown>) => Promise<{ text?: string; chunks?: Array<{ text?: string; timestamp?: [number | null, number | null] }> }>)(event.data.file, {
+    const samples = new Float32Array(event.data.samples);
+    const result = await (recognizer as unknown as (input: unknown, options: Record<string, unknown>) => Promise<{ text?: string; chunks?: Array<{ text?: string; timestamp?: [number | null, number | null] }> }>)(samples, {
       chunk_length_s: 30,
       stride_length_s: 5,
       return_timestamps: true,
       language: "fa",
       task: "transcribe",
+      sampling_rate: event.data.samplingRate,
     });
 
     const chunks = Array.isArray(result.chunks)
