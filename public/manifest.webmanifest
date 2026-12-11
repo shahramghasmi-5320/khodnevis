@@ -1,0 +1,12 @@
+{
+  "name": "خودنویس - KHODNEVIS",
+  "short_name": "خودنویس",
+  "description": "زیرنویس‌ساز فارسی و ویرایشگر ویدئو",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#09090b",
+  "theme_color": "#09090b",
+  "dir": "rtl",
+  "lang": "fa",
+  "icons": []
+}

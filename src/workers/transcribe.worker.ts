@@ -1,0 +1,67 @@
+import { pipeline } from "@huggingface/transformers";
+
+type WorkerMessage = { type: "transcribe"; file: File };
+
+self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
+  if (event.data.type !== "transcribe") return;
+
+  try {
+    (self as unknown as { postMessage: (message: unknown) => void }).postMessage({
+      type: "status",
+      status: "در حال دانلود مدل Whisper...",
+    });
+
+    const recognizer = await pipeline(
+      "automatic-speech-recognition",
+      "Xenova/whisper-tiny",
+      {
+        dtype: "q8",
+        progress_callback: (progress: { progress?: number; status?: string }) => {
+          (self as unknown as { postMessage: (message: unknown) => void }).postMessage({
+            type: "progress",
+            progress: progress.progress ?? 0,
+          });
+        },
+      }
+    );
+
+    (self as unknown as { postMessage: (message: unknown) => void }).postMessage({
+      type: "status",
+      status: "در حال تبدیل گفتار...",
+    });
+
+    const result = await (recognizer as unknown as (input: unknown, options: Record<string, unknown>) => Promise<{ text?: string; chunks?: Array<{ text?: string; timestamp?: [number | null, number | null] }> }>)(event.data.file, {
+      chunk_length_s: 30,
+      stride_length_s: 5,
+      return_timestamps: true,
+      language: "fa",
+      task: "transcribe",
+    });
+
+    const chunks = Array.isArray(result.chunks)
+      ? result.chunks
+          .filter((chunk: { text?: string; timestamp?: [number | null, number | null] }) => chunk.text?.trim())
+          .map((chunk: { text?: string; timestamp?: [number | null, number | null] }) => ({
+            id: crypto.randomUUID(),
+            start: chunk.timestamp?.[0] ?? 0,
+            end: chunk.timestamp?.[1] ?? (chunk.timestamp?.[0] ?? 0) + 2,
+            text: chunk.text!.trim(),
+          }))
+      : [{
+          id: crypto.randomUUID(),
+          start: 0,
+          end: 0,
+          text: typeof result.text === "string" ? result.text.trim() : "",
+        }];
+
+    (self as unknown as { postMessage: (message: unknown) => void }).postMessage({
+      type: "result",
+      chunks,
+    });
+  } catch {
+    (self as unknown as { postMessage: (message: unknown) => void }).postMessage({
+      type: "status",
+      status: "اجرای مدل در این مرورگر ناموفق بود؛ زیرنویس دستی یا فایل SRT در دسترس است",
+    });
+  }
+};
