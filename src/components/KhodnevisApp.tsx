@@ -53,6 +53,7 @@ export default function KhodnevisApp() {
   const [minSilence, setMinSilence] = useState(0.8);
   const [aiStatus, setAiStatus] = useState("");
   const [aiProgress, setAiProgress] = useState(0);
+  const [aiRunning, setAiRunning] = useState(false);
   const [renderProgress, setRenderProgress] = useState(0);
   const [rendering, setRendering] = useState(false);
   const [toast, setToast] = useState("");
@@ -261,6 +262,7 @@ export default function KhodnevisApp() {
     }
     setAiStatus("آماده‌سازی مدل...");
     setAiProgress(0);
+    setAiRunning(true);
     void (async () => {
       try {
         setAiStatus("در حال استخراج و آماده‌سازی صدا...");
@@ -290,6 +292,7 @@ export default function KhodnevisApp() {
 
         if (!samples.length) {
           setAiStatus("صدای قابل پردازش در ویدئو پیدا نشد");
+          setAiRunning(false);
           return;
         }
 
@@ -297,13 +300,24 @@ export default function KhodnevisApp() {
         workerRef.current = worker;
         worker.onmessage = (event) => {
           const message = event.data as { type: string; progress?: number; status?: string; chunks?: Subtitle[] };
-          if (message.type === "progress") setAiProgress(Math.round(message.progress ?? 0));
-          if (message.type === "status") setAiStatus(message.status ?? "");
+          if (message.type === "progress") {
+            setAiProgress((previous) => Math.max(previous, Math.round(message.progress ?? 0)));
+          }
+          if (message.type === "status") {
+            setAiStatus(message.status ?? "");
+            if (message.status?.startsWith("اجرای مدل ناموفق بود")) setAiRunning(false);
+          }
           if (message.type === "result" && message.chunks) {
             setSubtitles(message.chunks);
             setSelectedId(message.chunks[0]?.id ?? "");
             setAiStatus("تبدیل گفتار به متن کامل شد");
+            setAiProgress(100);
+            setAiRunning(false);
           }
+        };
+        worker.onerror = () => {
+          setAiStatus("Worker پردازش صوت متوقف شد؛ لطفاً مرورگر را به‌روز کنید یا زیرنویس دستی را ادامه دهید");
+          setAiRunning(false);
         };
         worker.postMessage(
           { type: "transcribe", samples: samples.buffer, samplingRate: targetRate },
@@ -311,6 +325,7 @@ export default function KhodnevisApp() {
         );
       } catch {
         setAiStatus("استخراج صدا ناموفق بود؛ مرورگر یا کدک ویدئو را پشتیبانی نمی‌کند");
+        setAiRunning(false);
       }
     })();
   }
@@ -318,6 +333,7 @@ export default function KhodnevisApp() {
   function cancelAi() {
     workerRef.current?.terminate();
     setAiStatus("عملیات لغو شد");
+    setAiRunning(false);
   }
 
   async function renderMp4(resolution: "720p" | "1080p") {
@@ -557,7 +573,7 @@ export default function KhodnevisApp() {
                 <h3 className="mb-3 flex items-center gap-2 text-sm font-bold"><Mic2 className="h-4 w-4 text-violet-400" /> زیرنویس خودکار</h3>
                 <div className="rounded-xl border border-violet-500/20 bg-violet-500/[0.06] p-3">
                   <p className="text-xs leading-6 text-zinc-400">مدل Whisper داخل مرورگر اجرا می‌شود و فایل ویدئو آپلود نمی‌شود.</p>
-                  <button onClick={startAutoTranscribe} disabled={Boolean(aiStatus.includes("در حال"))} className="mt-3 w-full rounded-lg bg-violet-600 py-2.5 text-xs font-bold">شروع تبدیل گفتار به متن (Whisper Small فارسی)</button>
+                  <button onClick={startAutoTranscribe} disabled={aiRunning} className="mt-3 w-full rounded-lg bg-violet-600 py-2.5 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50">شروع تبدیل گفتار به متن (Whisper Base فارسی)</button>
                   {(aiProgress > 0 || aiStatus) && (
                     <div className="mt-3">
                       <div className="mb-2 flex justify-between text-[10px] text-zinc-400"><span>{aiStatus}</span><span>{aiProgress}%</span></div>

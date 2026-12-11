@@ -1,6 +1,10 @@
 import { env, pipeline } from "@huggingface/transformers";
 
 type WorkerMessage = { type: "transcribe"; samples: ArrayBuffer; samplingRate: number };
+type ModelProgress = {
+  status?: string;
+  progress?: number;
+};
 
 self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
   if (event.data.type !== "transcribe") return;
@@ -17,16 +21,18 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
       status: "در حال دانلود مدل Whisper...",
     });
 
+    let highestProgress = 0;
     const recognizer = await pipeline(
       "automatic-speech-recognition",
-      "Xenova/whisper-small",
+      "Xenova/whisper-base",
       {
         dtype: "q8",
-        progress_callback: (progress: { progress?: number; status?: string }) => {
-          const rawProgress = progress.progress ?? 0;
+        progress_callback: (progress: ModelProgress) => {
+          if (progress.status !== "progress_total" && progress.status !== "progress") return;
+          highestProgress = Math.max(highestProgress, progress.progress ?? 0);
           (self as unknown as { postMessage: (message: unknown) => void }).postMessage({
             type: "progress",
-            progress: rawProgress <= 1 ? rawProgress * 100 : rawProgress,
+            progress: Math.min(99, highestProgress),
           });
         },
       }
@@ -34,7 +40,7 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
 
     (self as unknown as { postMessage: (message: unknown) => void }).postMessage({
       type: "status",
-      status: "در حال تبدیل گفتار...",
+      status: "مدل آماده شد؛ در حال پردازش صداست. این مرحله بسته به دستگاه ممکن است زمان ببرد.",
     });
 
     const samples = new Float32Array(event.data.samples);
