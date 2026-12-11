@@ -1,4 +1,4 @@
-import { pipeline } from "@huggingface/transformers";
+import { env, pipeline } from "@huggingface/transformers";
 
 type WorkerMessage = { type: "transcribe"; samples: ArrayBuffer; samplingRate: number };
 
@@ -6,6 +6,12 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
   if (event.data.type !== "transcribe") return;
 
   try {
+    env.allowLocalModels = false;
+    env.useBrowserCache = true;
+    if (env.backends?.onnx?.wasm) {
+      env.backends.onnx.wasm.numThreads = 1;
+    }
+
     (self as unknown as { postMessage: (message: unknown) => void }).postMessage({
       type: "status",
       status: "در حال دانلود مدل Whisper...",
@@ -60,10 +66,11 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
       type: "result",
       chunks,
     });
-  } catch {
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
     (self as unknown as { postMessage: (message: unknown) => void }).postMessage({
       type: "status",
-      status: "اجرای مدل در این مرورگر ناموفق بود؛ زیرنویس دستی یا فایل SRT در دسترس است",
+      status: `اجرای مدل ناموفق بود: ${detail.slice(0, 180)}`,
     });
   }
 };
