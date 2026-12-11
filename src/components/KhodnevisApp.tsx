@@ -575,7 +575,7 @@ export default function KhodnevisApp() {
               <div className="h-full overflow-y-auto p-3">
                 <h3 className="mb-3 flex items-center gap-2 text-sm font-bold"><Mic2 className="h-4 w-4 text-violet-400" /> زیرنویس خودکار</h3>
                 <div className="rounded-xl border border-violet-500/20 bg-violet-500/[0.06] p-3">
-                  <p className="text-xs leading-6 text-zinc-400">برای دقت بیشتر، صدای استخراج‌شده در قطعه‌های کوتاه برای Whisper آنلاین Groq فرستاده می‌شود. پلن رایگان محدودیت مصرف دارد؛ ویدئو ذخیره نمی‌شود.</p>
+                  <p className="text-xs leading-6 text-zinc-400">برای دقت بهتر فارسی از Whisper Large v3 آنلاین استفاده می‌شود. فقط صدا برای Groq فرستاده می‌شود و در این پروژه ذخیره نمی‌شود. نتیجه را به‌خصوص برای اسم‌ها و واژه‌های تخصصی بازبینی کنید؛ پلن رایگان محدودیت مصرف دارد.</p>
                   <button onClick={startAutoTranscribe} disabled={aiRunning} className="mt-3 w-full rounded-lg bg-violet-600 py-2.5 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50">شروع تبدیل آنلاین گفتار به متن (Groq)</button>
                   {(aiProgress > 0 || aiStatus) && (
                     <div className="mt-3">

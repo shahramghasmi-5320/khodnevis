@@ -36,11 +36,15 @@ export async function POST(request: Request) {
 
   const upstreamForm = new FormData();
   upstreamForm.append("file", file, "audio.wav");
-  upstreamForm.append("model", "whisper-large-v3-turbo");
+  upstreamForm.append("model", "whisper-large-v3");
   upstreamForm.append("language", "fa");
   upstreamForm.append("response_format", "verbose_json");
   upstreamForm.append("timestamp_granularities[]", "segment");
   upstreamForm.append("temperature", "0");
+  upstreamForm.append(
+    "prompt",
+    "گفتار فارسی است. متن را عیناً و بدون خلاصه‌سازی بنویس. از املای معیار فارسی و حروف «ی» و «ک» فارسی استفاده کن. واژه نامفهوم را حدس نزن.",
+  );
 
   let upstream: Response;
   try {
