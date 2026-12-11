@@ -41,10 +41,15 @@ export async function POST(request: Request) {
   upstreamForm.append("response_format", "verbose_json");
   upstreamForm.append("timestamp_granularities[]", "segment");
   upstreamForm.append("temperature", "0");
-  upstreamForm.append(
-    "prompt",
+  const rawContext = formData.get("context");
+  const context = typeof rawContext === "string"
+    ? rawContext.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 200)
+    : "";
+  const prompt = [
     "گفتار فارسی است. متن را عیناً و بدون خلاصه‌سازی بنویس. از املای معیار فارسی و حروف «ی» و «ک» فارسی استفاده کن. واژه نامفهوم را حدس نزن.",
-  );
+    context ? `املای درست نام‌ها و واژه‌های این فایل: ${context}.` : "",
+  ].filter(Boolean).join(" ");
+  upstreamForm.append("prompt", prompt);
 
   let upstream: Response;
   try {

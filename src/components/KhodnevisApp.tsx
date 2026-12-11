@@ -54,6 +54,7 @@ export default function KhodnevisApp() {
   const [aiStatus, setAiStatus] = useState("");
   const [aiProgress, setAiProgress] = useState(0);
   const [aiRunning, setAiRunning] = useState(false);
+  const [transcriptionContext, setTranscriptionContext] = useState("");
   const [renderProgress, setRenderProgress] = useState(0);
   const [rendering, setRendering] = useState(false);
   const [toast, setToast] = useState("");
@@ -323,7 +324,12 @@ export default function KhodnevisApp() {
           setAiRunning(false);
         };
         worker.postMessage(
-          { type: "transcribe", samples: samples.buffer, samplingRate: targetRate },
+          {
+            type: "transcribe",
+            samples: samples.buffer,
+            samplingRate: targetRate,
+            context: transcriptionContext,
+          },
           [samples.buffer]
         );
       } catch {
@@ -576,6 +582,16 @@ export default function KhodnevisApp() {
                 <h3 className="mb-3 flex items-center gap-2 text-sm font-bold"><Mic2 className="h-4 w-4 text-violet-400" /> زیرنویس خودکار</h3>
                 <div className="rounded-xl border border-violet-500/20 bg-violet-500/[0.06] p-3">
                   <p className="text-xs leading-6 text-zinc-400">برای دقت بهتر فارسی از Whisper Large v3 آنلاین استفاده می‌شود. فقط صدا برای Groq فرستاده می‌شود و در این پروژه ذخیره نمی‌شود. نتیجه را به‌خصوص برای اسم‌ها و واژه‌های تخصصی بازبینی کنید؛ پلن رایگان محدودیت مصرف دارد.</p>
+                  <label className="mt-3 block text-[11px] leading-5 text-zinc-400">
+                    نام‌ها و واژه‌های خاص (اختیاری)
+                    <textarea
+                      value={transcriptionContext}
+                      onChange={(event) => setTranscriptionContext(event.target.value)}
+                      maxLength={200}
+                      placeholder="مثلاً: خسرو پرویز، شبدیز، آن‌قدر"
+                      className="mt-1 h-16 w-full resize-y rounded-lg border border-white/10 bg-black/20 p-2 text-xs text-zinc-100 outline-none focus:border-violet-500"
+                    />
+                  </label>
                   <button onClick={startAutoTranscribe} disabled={aiRunning} className="mt-3 w-full rounded-lg bg-violet-600 py-2.5 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50">شروع تبدیل آنلاین گفتار به متن (Groq)</button>
                   {(aiProgress > 0 || aiStatus) && (
                     <div className="mt-3">

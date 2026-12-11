@@ -2,6 +2,7 @@ type WorkerMessage = {
   type: "transcribe";
   samples: ArrayBuffer;
   samplingRate: number;
+  context?: string;
 };
 
 type TranscriptionSegment = {
@@ -15,6 +16,18 @@ type TranscriptionResponse = {
   text?: string;
   error?: string;
 };
+
+function normalizePersianText(value: string) {
+  return value
+    .normalize("NFC")
+    .replace(/ي/g, "ی")
+    .replace(/ك/g, "ک")
+    .replace(/نمی\s+(?=[\p{L}])/gu, "نمی‌")
+    .replace(/می\s+(?=[\p{L}])/gu, "می‌")
+    .replace(/\s+([،؛:!?؟,.])/gu, "$1")
+    .replace(/([،؛:!?؟,.])(?=\S)/gu, "$1 ")
+    .trim();
+}
 
 function makeWav(samples: Float32Array, sampleRate: number) {
   const bytesPerSample = 2;
@@ -64,6 +77,9 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
       const audioFile = makeWav(samples.subarray(startSample, endSample), sampleRate);
       const formData = new FormData();
       formData.append("file", audioFile, `audio-part-${index + 1}.wav`);
+      if (event.data.context?.trim()) {
+        formData.append("context", event.data.context.trim().slice(0, 200));
+      }
 
       (self as unknown as { postMessage: (message: unknown) => void }).postMessage({
         type: "status",
@@ -81,7 +97,7 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
 
       if (result.segments?.length) {
         for (const segment of result.segments) {
-          const text = segment.text?.trim();
+          const text = normalizePersianText(segment.text ?? "");
           if (!text) continue;
           subtitles.push({
             id: crypto.randomUUID(),
@@ -95,7 +111,7 @@ self.onmessage = async (event: MessageEvent<WorkerMessage>) => {
           id: crypto.randomUUID(),
           start: offsetSeconds,
           end: endSample / sampleRate,
-          text: result.text.trim(),
+          text: normalizePersianText(result.text),
         });
       }
 
